@@ -48,3 +48,7 @@ export const updateIncidentSchema = z
     (data) => Object.keys(data).length > 0,
     { message: "Provide at least one field to update" }
   );
+
+  export const assignIncidentSchema = z.object({
+    assignedTo: z.coerce.number().int().positive(),
+});

@@ -1,4 +1,3 @@
-
 import { DataTypes } from "sequelize";
 import sequelize from "../config/database.js";
 
@@ -61,6 +60,16 @@ const Incident = sequelize.define(
       onUpdate: "CASCADE",
       onDelete: "RESTRICT",
     },
+    assignedTo: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+      references: {
+        model: "users",
+        key: "id",
+      },
+      onUpdate: "CASCADE",
+      onDelete: "SET NULL",
+    },
 
     isArchived: {
       type: DataTypes.BOOLEAN,
@@ -71,7 +80,7 @@ const Incident = sequelize.define(
   {
     tableName: "incidents",
     timestamps: true,
-  }
+  },
 );
 
 export default Incident;

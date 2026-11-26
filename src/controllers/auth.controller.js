@@ -216,7 +216,10 @@ export const refreshAccessToken = async (req, res, next) => {
     const accessToken = jwt.sign(
       { sub: String(user.id), role: user.role },
       process.env.JWT_SECRET,
-      { expiresIn: "15m" },
+      {
+        algorithm: "HS256",
+        expiresIn: "15m",
+      },
     );
 
     return res.status(200).json({

@@ -121,6 +121,7 @@ describe("Incident API - PostgreSQL Integration", () => {
       severity: "medium",
       status: "open",
       userId: user.id,
+      assignedTo: user.id,
     });
 
     // Update it through the actual API
@@ -150,12 +151,30 @@ describe("Incident API - PostgreSQL Integration", () => {
       severity: "high",
       status: "resolved",
       userId: user.id,
+      assignedTo: user.id,
     });
+
+    const admin = await User.create({
+      name: "Admin Tester",
+      email: `admin-${randomUUID()}@test.com`,
+      password: await hash("StrongPassword123!", 10),
+      role: "admin",
+    });
+
+    const adminToken = jwt.sign(
+      {
+        sub: String(admin.id),
+        email: admin.email,
+        role: admin.role,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "15m" },
+    );
 
     // Archive through the API
     const response = await request(app)
       .delete(`/api/incidents/${incident.id}`)
-      .set("Authorization", `Bearer ${accessToken}`);
+      .set("Authorization", `Bearer ${adminToken}`);
 
     expect(response.status).toBe(200);
     expect(response.body.success).toBe(true);
@@ -187,6 +206,7 @@ describe("Incident API - PostgreSQL Integration", () => {
       severity: "high",
       status: "open",
       userId: user.id,
+      assignedTo: user.id,
     });
 
     // Create User B
@@ -256,6 +276,7 @@ describe("Incident API - PostgreSQL Integration", () => {
         severity: "medium",
         status: "open",
         userId: viewer.id,
+        assignedTo: user.id,
       });
 
       const response = await request(app)
@@ -280,113 +301,181 @@ describe("Incident API - PostgreSQL Integration", () => {
       });
     }
   });
-  
-test("should allow viewers to update incident title and description", async () => {
-  const viewer = await User.create({
-    name: "Viewer Editor",
-    email: `viewer-${randomUUID()}@test.com`,
-    password: await hash("StrongPassword123!", 10),
-    role: "viewer",
-  });
 
-  try {
-    const viewerToken = jwt.sign(
-      {
-        sub: String(viewer.id),
-        email: viewer.email,
-        role: viewer.role,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "15m" }
-    );
-
-    const incident = await Incident.create({
-      title: "Original incident title",
-      description: "Original incident description.",
-      severity: "medium",
-      status: "open",
-      userId: viewer.id,
+  test("should allow viewers to update incident title and description", async () => {
+    const viewer = await User.create({
+      name: "Viewer Editor",
+      email: `viewer-${randomUUID()}@test.com`,
+      password: await hash("StrongPassword123!", 10),
+      role: "viewer",
     });
 
-    const response = await request(app)
-      .patch(`/api/incidents/${incident.id}`)
-      .set("Authorization", `Bearer ${viewerToken}`)
-      .send({
-        title: "Updated incident title",
-        description: "Updated incident description.",
+    try {
+      const viewerToken = jwt.sign(
+        {
+          sub: String(viewer.id),
+          email: viewer.email,
+          role: viewer.role,
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: "15m" },
+      );
+
+      const incident = await Incident.create({
+        title: "Original incident title",
+        description: "Original incident description.",
+        severity: "medium",
+        status: "open",
+        userId: viewer.id,
+        assignedTo: user.id,
       });
 
-    expect(response.status).toBe(200);
+      const response = await request(app)
+        .patch(`/api/incidents/${incident.id}`)
+        .set("Authorization", `Bearer ${viewerToken}`)
+        .send({
+          title: "Updated incident title",
+          description: "Updated incident description.",
+          userId: 999,
+          assignedTo: 999,
+          isArchived: true,
+        });
 
-    await incident.reload();
+      expect(response.status).toBe(200);
 
-    expect(incident.title).toBe("Updated incident title");
-    expect(incident.description).toBe("Updated incident description.");
-    expect(incident.status).toBe("open");
-    expect(incident.severity).toBe("medium");
-  } finally {
-    await Incident.destroy({
-      where: { userId: viewer.id },
-      force: true,
-    });
+      await incident.reload();
 
-    await User.destroy({
-      where: { id: viewer.id },
-      force: true,
-    });
-  }
-});
+      expect(incident.title).toBe("Updated incident title");
+      expect(incident.description).toBe("Updated incident description.");
+      expect(incident.status).toBe("open");
+      expect(incident.severity).toBe("medium");
+      expect(incident.userId).toBe(viewer.id);
+      expect(incident.assignedTo).toBe(user.id);
+      expect(incident.isArchived).toBe(false);
+    } finally {
+      await Incident.destroy({
+        where: { userId: viewer.id },
+        force: true,
+      });
 
-
-
-test("should allow admin to update another user's incident", async () => {
-  const admin = await User.create({
-    name: "Admin Tester",
-    email: `admin-${randomUUID()}@test.com`,
-    password: await hash("StrongPassword123!", 10),
-    role: "admin",
+      await User.destroy({
+        where: { id: viewer.id },
+        force: true,
+      });
+    }
   });
 
-  try {
-    const adminToken = jwt.sign(
-      {
-        sub: String(admin.id),
-        email: admin.email,
-        role: admin.role,
-      },
-      process.env.JWT_SECRET,
-      { expiresIn: "15m" }
-    );
+  test("should allow admin to update another user's incident", async () => {
+    const admin = await User.create({
+      name: "Admin Tester",
+      email: `admin-${randomUUID()}@test.com`,
+      password: await hash("StrongPassword123!", 10),
+      role: "admin",
+    });
 
-    // Create an incident owned by the existing engineer
+    try {
+      const adminToken = jwt.sign(
+        {
+          sub: String(admin.id),
+          email: admin.email,
+          role: admin.role,
+        },
+        process.env.JWT_SECRET,
+        { expiresIn: "15m" },
+      );
+
+      // Create an incident owned by the existing engineer
+      const incident = await Incident.create({
+        title: "Engineer production incident",
+        description: "Critical production issue requiring admin attention.",
+        severity: "high",
+        status: "open",
+        userId: user.id,
+        assignedTo: user.id,
+      });
+
+      // Admin updates another user's incident
+      const response = await request(app)
+        .patch(`/api/incidents/${incident.id}`)
+        .set("Authorization", `Bearer ${adminToken}`)
+        .send({
+          status: "resolved",
+        });
+
+      expect(response.status).toBe(200);
+
+      await incident.reload();
+
+      expect(incident.status).toBe("resolved");
+    } finally {
+      await User.destroy({
+        where: { id: admin.id },
+        force: true,
+      });
+    }
+  });
+
+  test("should prevent engineers from assigning incidents", async () => {
     const incident = await Incident.create({
-      title: "Engineer production incident",
-      description: "Critical production issue requiring admin attention.",
+      title: "Assignment authorization test",
+      description: "Testing engineer assignment restrictions.",
       severity: "high",
       status: "open",
       userId: user.id,
     });
 
-    // Admin updates another user's incident
-    const response = await request(app)
-      .patch(`/api/incidents/${incident.id}`)
-      .set("Authorization", `Bearer ${adminToken}`)
-      .send({
-        status: "resolved",
-      });
-
-    expect(response.status).toBe(200);
-
-    await incident.reload();
-
-    expect(incident.status).toBe("resolved");
-  } finally {
-    await User.destroy({
-      where: { id: admin.id },
-      force: true,
+    const targetEngineer = await User.create({
+      name: "Target Engineer",
+      email: `target-${randomUUID()}@test.com`,
+      password: await hash("StrongPassword123!", 10),
+      role: "engineer",
     });
-  }
-});
 
+    try {
+      const response = await request(app)
+        .patch(`/api/incidents/${incident.id}/assign`)
+        .set("Authorization", `Bearer ${accessToken}`)
+        .send({
+          assignedTo: targetEngineer.id,
+        });
 
+      expect(response.status).toBe(403);
+
+      expect(response.body.success).toBe(false);
+
+      // Verify PostgreSQL was not modified.
+      await incident.reload();
+
+      expect(incident.assignedTo).toBeNull();
+    } finally {
+      await User.destroy({
+        where: { id: targetEngineer.id },
+        force: true,
+      });
+    }
+  });
+
+  test("should reject JWT containing an unknown role", async () => {
+    // Simulate a token containing a forged/unsupported role.
+    const forgedRoleToken = jwt.sign(
+      {
+        sub: String(user.id),
+        email: user.email,
+        role: "superadmin",
+      },
+      process.env.JWT_SECRET,
+      {
+        expiresIn: "15m",
+      },
+    );
+
+    const response = await request(app)
+      .get("/api/incidents")
+      .set("Authorization", `Bearer ${forgedRoleToken}`);
+
+    expect(response.status).toBe(401);
+
+    expect(response.body.success).toBe(false);
+    expect(response.body.message).toBe("Invalid authentication token");
+  });
 });

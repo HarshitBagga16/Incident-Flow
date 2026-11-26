@@ -1,26 +1,44 @@
-//This is used for config express application i.e middleware ,routes , error handling
+
 import express from "express";
+import helmet from "helmet";
+
 import authRoutes from "./routes/auth.routes.js";
+import incidentRoutes from "./routes/incident.routes.js";
+
 import { errorHandler } from "./middleware/error.middleware.js";
 import { authenticateToken } from "./middleware/auth.middleware.js";
 import { authorization } from "./middleware/authorize.middleware.js";
-import incidentRoutes from "./routes/incident.routes.js";
 import { apiRateLimiter } from "./middleware/apiRateLimit.middleware.js";
 import requestLogger from "./middleware/requestLogger.middleware.js";
-import helmet from "helmet";
+
 import corsMiddleware from "./config/cors.js";
 
 const app = express();
-app.use(helmet());
-app.use(corsMiddleware);
-app.use(express.json());
 
+// 1. Security headers
+app.use(helmet());
+
+// 2. CORS
+app.use(corsMiddleware);
+
+// 3. Request logging
 app.use(requestLogger);
 
-app.get("/health", (req, res) => {
-  res.status(200).json({ message: "Server is up and running" });
-})
+// 4. Parse JSON
+app.use(express.json({ limit: "100kb" }));
 
+// 5. Liveness check
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Server is alive",
+  });
+});
+
+// 6. Apply rate limiting BEFORE every API route
+app.use("/api", apiRateLimiter);
+
+// 7. Protected test route
 app.get("/api/protected", authenticateToken, (req, res) => {
   return res.status(200).json({
     success: true,
@@ -29,16 +47,24 @@ app.get("/api/protected", authenticateToken, (req, res) => {
   });
 });
 
+// 8. Admin-only test route
 app.get(
   "/api/admin-only",
   authenticateToken,
   authorization("admin"),
   (req, res) => {
-    res.json({ message: "Welcome, admin!" });
+    return res.status(200).json({
+      success: true,
+      message: "Welcome, admin!",
+    });
   }
 );
-app.use("/api", apiRateLimiter); 
+
+// 9. Application routes
 app.use("/api/auth", authRoutes);
 app.use("/api/incidents", incidentRoutes);
+
+// 10. Centralized error handler (must be last)
 app.use(errorHandler);
+
 export default app;

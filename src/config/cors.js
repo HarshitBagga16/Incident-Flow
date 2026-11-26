@@ -1,16 +1,21 @@
+
 import cors from "cors";
 
-const allowedOrigins = [
-  "http://localhost:3000",
-];
+const allowedOrigins = (
+  process.env.CLIENT_ORIGIN || "http://localhost:3000"
+)
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const corsOptions = {
   origin: (origin, callback) => {
+    // Requests without an Origin header are allowed.
+    // Authentication and authorization still apply.
     if (!origin || allowedOrigins.includes(origin)) {
       return callback(null, true);
     }
 
-    // Reject the CORS request without throwing an internal error
     return callback(null, false);
   },
 

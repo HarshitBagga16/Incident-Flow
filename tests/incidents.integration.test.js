@@ -1,23 +1,44 @@
 import request from "supertest";
-import { jest, test, expect ,beforeEach } from "@jest/globals";
+import { jest, test, expect, beforeEach } from "@jest/globals";
 import jwt from "jsonwebtoken";
+import { Op } from "sequelize";
+
+const mockUser = {
+  findByPk: jest.fn(),
+};
+
+const mockIncident = {
+  findAndCountAll: jest.fn(),
+  create: jest.fn(),
+};
 
 beforeEach(() => {
   jest.clearAllMocks();
+
+  mockUser.findByPk.mockResolvedValue({
+    id: 1,
+    name: "Test Engineer",
+    email: "engineer@test.com",
+    role: "engineer",
+  });
 });
 
 jest.unstable_mockModule("../src/models/User.js", () => ({
-  default: {},
+  default: mockUser,
 }));
 
 jest.unstable_mockModule("../src/models/Incident.js", () => ({
-  default: {
-    findAndCountAll: jest.fn(),
-    create: jest.fn(),
-  },
+  default: mockIncident,
+}));
+
+// Prevent Sequelize from registering associations on mocked models.
+jest.unstable_mockModule("../src/models/associations.js", () => ({
+  User: mockUser,
+  Incident: mockIncident,
 }));
 
 const { default: Incident } = await import("../src/models/Incident.js");
+
 const { default: app } = await import("../src/app.js");
 
 test("GET /api/incidents should reject requests without a token", async () => {
@@ -182,6 +203,7 @@ test("GET /api/incidents should filter by status and severity", async () => {
   );
 });
 
+
 test("GET /api/incidents should support search", async () => {
   process.env.JWT_SECRET = "test-secret-for-incidentflow";
 
@@ -202,17 +224,41 @@ test("GET /api/incidents should support search", async () => {
 
   expect(response.status).toBe(200);
 
-  expect(Incident.findAndCountAll).toHaveBeenCalledWith(
-    expect.objectContaining({
-      where: expect.objectContaining({
-        isArchived: false,
-      }),
-    })
+  const queryOptions = Incident.findAndCountAll.mock.calls[0][0];
+  const where = queryOptions.where;
+
+  expect(where.isArchived).toBe(false);
+
+  const conditions = where[Op.and];
+
+  expect(conditions).toBeDefined();
+
+  const ownershipFilter = conditions.find(
+    (condition) =>
+      condition[Op.or]?.some((item) => item.userId === 1)
   );
 
-  const queryOptions = Incident.findAndCountAll.mock.calls[0][0];
+  expect(ownershipFilter).toBeDefined();
 
-  expect(queryOptions.where).toHaveProperty("userId", 1);
-  expect(queryOptions.where).toHaveProperty("isArchived", false);
+  expect(ownershipFilter[Op.or]).toEqual(
+    expect.arrayContaining([
+      { userId: 1 },
+      { assignedTo: 1 },
+    ])
+  );
+
+  const searchFilter = conditions.find(
+    (condition) =>
+      condition[Op.or]?.some((item) => item.title)
+  );
+
+  expect(searchFilter).toBeDefined();
+
+  expect(searchFilter[Op.or]).toEqual(
+    expect.arrayContaining([
+      { title: { [Op.iLike]: "%login%" } },
+      { description: { [Op.iLike]: "%login%" } },
+    ])
+  );
 });
 

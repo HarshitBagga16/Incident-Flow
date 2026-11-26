@@ -11,4 +11,14 @@ Incident.belongsTo(User, {
   as: "reporter",
 });
 
+User.hasMany(Incident, {
+  foreignKey: "assignedTo",
+  as: "assignedIncidents",
+});
+
+Incident.belongsTo(User, {
+  foreignKey: "assignedTo",
+  as: "assignee",
+});
+
 export { User, Incident };
